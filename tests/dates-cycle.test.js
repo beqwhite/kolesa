@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addDays, dayNumber, localDay, monthGrid, shiftMonth, watchLocalDay } from '../v2.0.0/dates.js';
-import { cycleAt, validateSettings } from '../v2.0.0/cycle.js';
+import { addDays, dayNumber, localDay, monthGrid, shiftMonth, watchLocalDay } from '../v2.1.0/dates.js';
+import { cycleAt, validateSettings } from '../v2.1.0/cycle.js';
 
 const scheme = { daysOn: 21, daysOff: 7, startDate: '2024-12-20' };
 

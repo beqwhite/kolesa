@@ -1,5 +1,9 @@
 {
   "private": true,
+  "version": "2.1.0",
   "type": "module",
-  "scripts": { "test": "node --test --test-isolation=none" }
+  "scripts": {
+    "test": "node scripts/release-integrity.mjs --check && node --test --test-isolation=none tests/*.test.js",
+    "test:browser": "node scripts/browser-test.cjs"
+  }
 }
