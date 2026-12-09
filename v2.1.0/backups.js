@@ -10,7 +10,7 @@ const labels = {
   source: 'Исходная старая копия',
 };
 
-export function setupBackups({ dialogs, current, list, apply }) {
+export function setupBackups({ dialogs, current, list, remove, apply }) {
   const dataDialog = byId('dataDialog');
   const restoreDialog = byId('restoreDialog');
   const backupCode = byId('backupCode');
@@ -174,15 +174,33 @@ export function setupBackups({ dialogs, current, list, apply }) {
       const formatter = new Intl.DateTimeFormat('ru', { dateStyle: 'medium', timeStyle: 'short' });
       for (const backup of backups) {
         const row = document.createElement('li');
+        row.className = 'snapshot-row';
         const button = document.createElement('button');
         const date = Date.parse(backup.createdAt);
         const label = labels[backup.kind] || 'Снимок';
+        const title = `${label} · ${Number.isFinite(date) ? formatter.format(date) : 'дата неизвестна'}`;
         button.disabled = !backup.data;
-        button.textContent = `${label} · ${Number.isFinite(date) ? formatter.format(date) : 'дата неизвестна'}`
+        button.textContent = title
           + (backup.data ? '' : ' · данные повреждены или неполны');
         button.type = 'button';
         button.addEventListener('click', () => review(backup.data, { legacy: backup.migration, trigger: button }));
-        row.append(button);
+        const deletion = document.createElement('button');
+        deletion.type = 'button';
+        deletion.className = 'delete-snapshot';
+        deletion.textContent = 'Удалить';
+        deletion.setAttribute('aria-label', `Удалить снимок: ${title}`);
+        deletion.addEventListener('click', async () => {
+          if (!confirm(`Удалить локальный снимок «${title}»? Это действие нельзя отменить.`)) return;
+          deletion.disabled = true;
+          if (await remove(backup)) {
+            renderSnapshots();
+            byId('snapshotList').querySelector('summary').focus();
+            text('dataStatus', 'Локальный снимок удалён.');
+          } else {
+            deletion.disabled = false;
+          }
+        });
+        row.append(button, deletion);
         fragment.append(row);
       }
       container.replaceChildren(fragment);

@@ -2,7 +2,8 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { createServer } = require('node:http');
-const { mkdir, readFile } = require('node:fs/promises');
+const { mkdtemp, mkdir, readFile, rm } = require('node:fs/promises');
+const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 const { chromium, webkit } = require('playwright');
 
@@ -210,6 +211,19 @@ async function backupChecks(page, context) {
   await page.locator('#shiftControls input[value="1"]').check();
   await waitText(page, 'restoreDates', '1 января 2025');
   await waitText(page, 'restoreSummary', '1 декабря 2024');
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    window.endQuotaSimulation = () => { Storage.prototype.setItem = original; };
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('beqwhite:kolesa:snapshot:')) throw new DOMException('Full', 'QuotaExceededError');
+      original.call(this, key, value);
+    };
+  });
+  page.once('dialog', (dialog) => dialog.accept());
+  await click(page, 'confirmRestore');
+  await waitText(page, 'restoreError', 'Хранилище заполнено');
+  assert.deepEqual(await state(page), before);
+  await page.evaluate(() => window.endQuotaSimulation());
   page.once('dialog', (dialog) => dialog.accept());
   await click(page, 'confirmRestore');
   await waitText(page, 'actionStatus', 'отметки восстановлены');
@@ -217,8 +231,8 @@ async function backupChecks(page, context) {
   await click(page, 'openData');
   await page.locator('#snapshotList summary').click();
   await waitText(page, 'snapshots', 'До восстановления');
-  assert.equal(await page.locator('#snapshots button').count(), 2);
-  await page.locator('#snapshots button').filter({ hasText: 'До восстановления' }).click();
+  assert.equal(await page.locator('#snapshots button:not(.delete-snapshot)').count(), 2);
+  await page.locator('#snapshots button:not(.delete-snapshot)').filter({ hasText: 'До восстановления' }).click();
   await waitText(page, 'restoreDates', '22 декабря 2024');
   assert.equal(await page.locator('#shiftControls').isVisible(), false);
   page.once('dialog', (dialog) => dialog.accept());
@@ -226,6 +240,16 @@ async function backupChecks(page, context) {
   await page.waitForFunction((key) => JSON.parse(localStorage.getItem(key)).markedDays['2024-12-22'], keys.state);
 
   await click(page, 'openData');
+  const deletion = page.locator('#snapshots .delete-snapshot').first();
+  const snapshotsBefore = await page.locator('#snapshots .delete-snapshot').count();
+  assert.ok(snapshotsBefore >= 3);
+  await deletion.click();
+  assert.equal(await page.locator('#snapshots .delete-snapshot').count(), snapshotsBefore);
+  page.once('dialog', (dialog) => dialog.accept());
+  await deletion.click();
+  await waitText(page, 'dataStatus', 'Локальный снимок удалён');
+  assert.equal(await page.locator('#snapshots .delete-snapshot').count(), snapshotsBefore - 1);
+  assert.deepEqual(await state(page), before);
   await click(page, 'export');
   await click(page, 'copy');
   await waitText(page, 'dataStatus', 'Скопируйте выделенный код вручную');
@@ -444,6 +468,75 @@ function installTestClock(disableLocks) {
   Object.defineProperty(navigator, 'share', { value: () => Promise.reject(new DOMException('Cancel', 'AbortError')) });
 }
 
+async function checkNoLocks(browser, url) {
+  const context = await browser.newContext();
+  await context.addInitScript(installTestClock, true);
+  await context.addInitScript(() => Object.defineProperty(globalThis, 'indexedDB', { value: undefined }));
+  const pages = await Promise.all([context.newPage(), context.newPage()]);
+  await Promise.all(pages.map((page) => page.goto(url)));
+  await pages[0].evaluate(({ key, previous }) => {
+    localStorage.setItem(key, JSON.stringify({ app: 'beqwhite/kolesa', version: 2, ...previous }));
+  }, { key: keys.state, previous });
+  await Promise.all(pages.map((page) => page.reload()));
+  await Promise.all(pages.map((page) => click(page, 'markToday')));
+  await Promise.all(pages.map((page) => waitText(page, 'actionStatus', 'Безопасная запись недоступна')));
+  for (const page of pages) assert.deepEqual((await state(page)).markedDays, previous.markedDays);
+  await click(pages[0], 'openData');
+  await click(pages[0], 'export');
+  assert.ok(await pages[0].locator('#backupCode').inputValue());
+  await context.close();
+  console.log('PASS chromium: two unlocked tabs reject writes explicitly and can export unchanged data');
+}
+
+async function installedUpdate(url) {
+  const profile = await mkdtemp(join(tmpdir(), 'kolesa-installed-'));
+  const launchProfile = () => chromium.launchPersistentContext(profile, {
+    executablePath: process.env.CHROMIUM_EXECUTABLE || undefined, args: ['--no-sandbox'],
+  });
+  const manifestId = new URL('/pill-app-1', url).href;
+  let context;
+  try {
+    context = await launchProfile();
+    const control = await context.newCDPSession(context.pages()[0]);
+    release = '2.0.0';
+    const original = context.pages()[0];
+    await original.goto(url);
+    await waitText(original, 'offlineStatus', 'Готово к работе офлайн');
+    await original.evaluate(({ key, previous }) => {
+      localStorage.setItem(key, JSON.stringify({ app: 'beqwhite/kolesa', version: 2, ...previous }));
+    }, { key: keys.state, previous });
+    await control.send('PWA.install', { manifestId, installUrlOrBundleUrl: url });
+    await control.send('PWA.changeAppUserSettings', { manifestId, displayMode: 'standalone' });
+    const firstWindow = context.waitForEvent('page', { timeout: 8000 });
+    await control.send('PWA.launch', { manifestId });
+    const installed = await firstWindow;
+    await waitRelease(installed, '2.0.0');
+    assert.equal(await installed.evaluate(() => matchMedia('(display-mode: standalone)').matches), true);
+    release = '2.1.0';
+    await installed.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
+    await waitText(installed, 'offlineStatus', 'Обновление готово');
+    await context.close();
+    context = await launchProfile();
+    const reopenedControl = await context.newCDPSession(context.pages()[0]);
+    const nextWindow = context.waitForEvent('page', { timeout: 8000 });
+    await reopenedControl.send('PWA.launch', { manifestId });
+    const next = await nextWindow;
+    await next.waitForLoadState();
+    if (await next.locator('html').getAttribute('data-release') === '2.0.0') await next.reload();
+    await waitRelease(next, '2.1.0');
+    await waitText(next, 'offlineStatus', 'Готово к работе офлайн');
+    assert.deepEqual((await state(next)).markedDays, previous.markedDays);
+    await context.setOffline(true);
+    await next.reload();
+    await waitRelease(next, '2.1.0');
+    assert.equal(await next.evaluate(() => matchMedia('(display-mode: standalone)').matches), true);
+    console.log('PASS chromium installed PWA: 2.0 → 2.1, same manifest ID, standalone launch and offline data');
+  } finally {
+    await context?.close();
+    await rm(profile, { recursive: true, force: true });
+  }
+}
+
 async function run(engine, url) {
   release = '2.1.0';
   assert.ok(['chromium', 'webkit'].includes(engine), 'Use chromium or webkit');
@@ -469,6 +562,7 @@ async function run(engine, url) {
     console.log(`PASS ${engine}: swipe, no accidental marks, offline JSON/Base64 and snapshots, rapid cross-tab changes without Web Locks, migration, midnight, safe reset, no JavaScript errors`);
 
     if (engine === 'chromium') {
+      await checkNoLocks(browser, url);
       const updates = await browser.newContext();
       await updates.addInitScript(installTestClock, false);
       const original = await updates.newPage();
@@ -487,7 +581,9 @@ async function run(engine, url) {
   if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const engine = process.argv[2] || 'chromium';
-  await run(engine, `http://127.0.0.1:${server.address().port}/kolesa/`);
+  const url = `http://127.0.0.1:${server.address().port}/kolesa/`;
+  if (engine === 'installed') await installedUpdate(url);
+  else await run(engine, url);
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;

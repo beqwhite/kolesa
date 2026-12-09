@@ -45,6 +45,10 @@ const backups = setupBackups({
   dialogs,
   current: () => snapshot,
   list: () => store.listSnapshots(),
+  remove: (backup) => change((current) => {
+    store.deleteSnapshot(backup.key, backup.raw);
+    return current;
+  }, 'dataStatus'),
   async apply(request, data) {
     const saved = await change(() => store.save(request.before, data,
       request.migration ? 'migrate' : 'restore', request.source), 'restoreError');
@@ -149,9 +153,11 @@ async function change(mutator, statusId = 'actionStatus') {
   } catch (error) {
     refreshStorage();
     render();
-    const message = error instanceof DOMException
-      ? 'Не удалось сохранить данные. Проверьте доступ к хранилищу и свободное место.'
-      : error.message;
+    const message = error.name === 'QuotaExceededError'
+      ? 'Хранилище заполнено. В меню «Данные курса» удалите ненужный локальный снимок и повторите действие.'
+      : error instanceof DOMException
+        ? 'Не удалось изменить данные. Проверьте доступ браузера к хранилищу.'
+        : error.message;
     text(statusId, message);
     return false;
   } finally {

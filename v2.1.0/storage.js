@@ -124,11 +124,24 @@ export function openStorage(storage) {
     storage.setItem(key, JSON.stringify({ version: 1, kind, createdAt, ...payload }));
   }
 
+  function isSnapshotKey(key) {
+    return key === KEYS.migration || key === KEYS.restore ||
+      (key.startsWith(KEYS.snapshot) && /^\d{4}-\d{2}-\d{2}T[\d:.]+Z:\d+$/.test(key.slice(KEYS.snapshot.length)));
+  }
+
+  function deleteSnapshot(key, expected) {
+    if (!isSnapshotKey(key)) throw new Error('Можно удалить только локальный снимок Kolesa.');
+    if (storage.getItem(key) !== expected) {
+      throw new Error('Снимок изменился в другой вкладке. Откройте список снова.');
+    }
+    storage.removeItem(key);
+  }
+
   function snapshotKeys() {
     const keys = [KEYS.migration, KEYS.restore];
     for (let index = 0; index < storage.length; index++) {
       const key = storage.key(index);
-      if (key?.startsWith(KEYS.snapshot)) keys.push(key);
+      if (key?.startsWith(KEYS.snapshot) && isSnapshotKey(key)) keys.push(key);
     }
     return keys;
   }
@@ -145,11 +158,11 @@ export function openStorage(storage) {
         const contents = old ? readRaw(value)
           : value.kind === 'source' ? { ...importJSON(value.source), migration: true } : readRaw(value.raw);
         return [{
-          key, kind: kind ?? value.kind, createdAt: old ? null : value.createdAt,
+          key, raw, kind: kind ?? value.kind, createdAt: old ? null : value.createdAt,
           ...contents,
         }];
       } catch {
-        return [{ key, kind, error: true }];
+        return [{ key, raw, kind, error: true }];
       }
     }).sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
   }
@@ -184,7 +197,7 @@ export function openStorage(storage) {
     return { ...empty, cleanupFailed };
   }
 
-  return { load, save, reset, assertCurrent, listSnapshots };
+  return { load, save, reset, assertCurrent, listSnapshots, deleteSnapshot };
 }
 
 export function exportJSON(data) {

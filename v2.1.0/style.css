@@ -304,8 +304,10 @@ fieldset input[type="radio"] { accent-color: var(--accent); }
 .hint, #snapshotList { color: var(--muted); font-size: 14px; }
 #snapshotList summary { cursor: pointer; padding: 12px 0; min-height: 44px; }
 #snapshots, .preview-dates { margin: 0; padding: 0; list-style: none; }
+#snapshots .snapshot-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
 #snapshots li + li { margin-top: 6px; }
 #snapshots button { width: 100%; text-align: start; }
+#snapshots .delete-snapshot { color: var(--danger); }
 #shiftControls label { display: flex; align-items: center; min-height: 44px; gap: 8px; }
 .preview-dates { color: var(--muted); font-size: 14px; }
 .preview-dates li { padding-block: 4px; }

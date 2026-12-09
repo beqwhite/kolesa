@@ -129,17 +129,43 @@ test('corrupt current state remains untouched until explicit restore', () => {
   assert.equal(store.listSnapshots().length, 1);
 });
 
-test('queued actions read latest state when neither lock API exists', async () => {
-  const store = openStorage(memoryStorage());
-  const write = createWriteQueue({});
-  const operations = ['2024-01-01', '2024-01-02', '2024-01-03'].map((day) => write(() => {
-    const before = store.load();
-    store.save(before, { ...before.data, markedDays: { ...before.data.markedDays, [day]: 'take' } });
-  }));
-  await Promise.all(operations);
-  assert.equal(Object.keys(store.load().data.markedDays).length, 3);
-  await assert.rejects(write(() => { throw new Error('denied'); }));
-  assert.equal(await write(() => 'retry'), 'retry');
+test('concurrent writes are rejected before touching data when neither lock API exists', async () => {
+  const storage = memoryStorage({ [KEYS.state]: exportJSON(course) });
+  const store = openStorage(storage);
+  const first = createWriteQueue({});
+  const second = createWriteQueue({});
+  const corrupt = () => store.save(store.load(), emptyState());
+  const results = await Promise.allSettled([first(corrupt), first(corrupt), second(corrupt)]);
+  for (const result of results) {
+    assert.equal(result.status, 'rejected');
+    assert.match(result.reason.message, /Безопасная запись недоступна/);
+  }
+  assert.deepEqual(store.load().data, course);
+});
+
+test('one snapshot can be removed under quota without deleting its neighbours or course', () => {
+  const storage = memoryStorage({
+    [KEYS.state]: exportJSON(course),
+    [KEYS.migration]: JSON.stringify(legacyRaw),
+    [KEYS.restore]: '{broken',
+    [KEYS.legacySettings]: 'keep',
+  });
+  const store = openStorage(storage);
+  store.save(store.load(), course, 'restore');
+  const [backup] = store.listSnapshots();
+  const set = storage.setItem;
+  storage.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); };
+  assert.throws(() => store.save(store.load(), emptyState(), 'restore'), { name: 'QuotaExceededError' });
+  assert.equal(store.listSnapshots().length, 3);
+  assert.throws(() => store.deleteSnapshot(KEYS.state, storage.getItem(KEYS.state)), /только локальный снимок/);
+  assert.throws(() => store.deleteSnapshot(backup.key, 'stale'), /изменился/);
+  store.deleteSnapshot(backup.key, backup.raw);
+  assert.deepEqual(store.listSnapshots().map(({ key }) => key), [KEYS.migration, KEYS.restore]);
+  assert.deepEqual(store.load().data, course);
+  assert.equal(storage.getItem(KEYS.legacySettings), 'keep');
+  storage.setItem = set;
+  store.save(store.load(), emptyState(), 'restore');
+  assert.deepEqual(store.load().data, emptyState());
 });
 
 test('swipes distinguish direction, scroll, distance and flicks', () => {

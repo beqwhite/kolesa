@@ -14,22 +14,45 @@ const DIGESTS = {
   "icons/icon-192.png": "5641e4d1f8f3dad63a5f585cd83f0e722b4a6e24f2daaccc044ead7486d04470",
   "icons/icon-512.png": "14546eb03b301634e28faf9ef3716e27d98713a9628c85cd0e294c560be8331d",
   "icons/icon-maskable-512.png": "18a0f6369316c9d1ee6ff1743f4f0565e36b3f89213586808a2c3bd7edbc9874",
-  "v2.1.0/app.js": "3633d2465c3c9a249421c15e95cff2ea5ab17efa1ac4e0a6bfd3e234502bbbfd",
+  "v2.1.0/app.js": "8f2e49f563710e462a12844dcbcf1b04b173cd2da1693cbf4f0aca801211e8c9",
   "v2.1.0/appearance.js": "930cf33bf09af6a7121c2748b01c51309757a62894509385f2bc9a87ba38a345",
-  "v2.1.0/backups.js": "b40725220e3819f05fae3ef989d6e093264d461dc6719dc95e2554819a2069c9",
+  "v2.1.0/backups.js": "d808202a5dafe74d1e4428940f3c61aa3b6643561ba52965515c9b0419650b83",
   "v2.1.0/calendar.js": "75eee3b4c4894bc6a14eaaae5f0039f30f9d37b19e1b78c22d4887da8005a18f",
   "v2.1.0/cycle.js": "46a6f8353b5cbb3bfeb2244389155a1e007b0201cee71dbfd10a7546580563ac",
   "v2.1.0/dates.js": "cf77441559c79c6b681d5cf470993d91806d24ae85e9bbee8bd90c70c8c3ceb5",
   "v2.1.0/dialogs.js": "791a968a36a2488596435002967d2c25ef55c3007ca2da09ff8dcab1e74da4c3",
   "v2.1.0/offline.js": "ed4dd136ac25111334be9187ef589b4f9a292897a2255b89420c22a0ba5dfa5a",
-  "v2.1.0/storage.js": "270f35bbf966e677cd0f74f3fae0a316b8c12e02e98e1833ccb2fe72bb609cc7",
-  "v2.1.0/style.css": "8455d7500579610faf99f026da85e2d5c17d327f734d1c37855bbc28fd5c53fa",
+  "v2.1.0/storage.js": "51634e2a600fd69b96990e843dded54256df7331ef9ddfcfd118b7d091103124",
+  "v2.1.0/style.css": "ef8e4694d2e436882d88ed506dc6d7e0bf5adb2575b32925d9a8d74c40413dbe",
   "v2.1.0/swipe.js": "7658b8b9c76bcd742ad6014ea89d519383a8f53f49f376f8e0ad35476922fa9d",
-  "v2.1.0/write-queue.js": "85f6a46c09c0f8d5a764bd46c4feeaa1bf27c4dab68ef59fbf32f3e1ba5b4119"
+  "v2.1.0/write-queue.js": "bdfa85c803133b3e45de9afa55805eed27aea78131a2759381138abe5813672b"
 };
 /* End release integrity */
 const assets = new Map(Object.entries(DIGESTS).map(([path, digest]) => [url(path), digest]));
 const inFlight = new Map();
+const navigationAssets = new Map();
+
+function rememberNavigation(clientId, responses) {
+  if (!clientId) return;
+  // Share the exact verified responses with this page's initial resource requests.
+  // Never reuse them for readiness probes, later navigations, or other clients.
+  navigationAssets.delete(clientId);
+  if (navigationAssets.size >= 4) navigationAssets.delete(navigationAssets.keys().next().value);
+  navigationAssets.set(clientId, { responses, expires: Date.now() + 10_000 });
+}
+
+function takeNavigationAsset(clientId, href) {
+  const bundle = navigationAssets.get(clientId);
+  if (!bundle) return null;
+  if (Date.now() >= bundle.expires) {
+    navigationAssets.delete(clientId);
+    return null;
+  }
+  const response = bundle.responses.get(href);
+  bundle.responses.delete(href);
+  if (!bundle.responses.size) navigationAssets.delete(clientId);
+  return response;
+}
 
 async function valid(response, href) {
   if (!response?.ok || response.redirected) return false;
@@ -65,7 +88,7 @@ async function prepare(cache) {
   const paths = [...assets.keys()];
   const results = await Promise.allSettled(paths.map((href) => asset(cache, href)));
   if (results.some(({ status }) => status !== 'fulfilled')) throw new Error('Release is incomplete');
-  return results[paths.indexOf(shell)].value;
+  return new Map(paths.map((href, index) => [href, results[index].value]));
 }
 
 function unavailable() {
@@ -135,7 +158,11 @@ self.addEventListener('fetch', (event) => {
   if (isShell) {
     event.respondWith((async () => {
       try {
-        return await prepare(await caches.open(cacheName));
+        const bundle = await prepare(await caches.open(cacheName));
+        const response = bundle.get(shell);
+        bundle.delete(shell);
+        rememberNavigation(event.resultingClientId, bundle);
+        return response;
       } catch {
         return unavailable();
       }
@@ -143,7 +170,8 @@ self.addEventListener('fetch', (event) => {
   } else if (assets.has(request.url)) {
     event.respondWith((async () => {
       try {
-        return await asset(await caches.open(cacheName), request.url);
+        return takeNavigationAsset(event.clientId, request.url) ||
+          await asset(await caches.open(cacheName), request.url);
       } catch {
         return Response.error();
       }

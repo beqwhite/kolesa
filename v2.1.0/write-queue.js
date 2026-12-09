@@ -45,7 +45,7 @@ export function createWriteQueue(platform = globalThis) {
         return platform.navigator.locks.request(KEYS.state, apply);
       }
       if (platform.indexedDB) return transactionLock(platform.indexedDB, apply);
-      return apply();
+      throw new Error('Безопасная запись недоступна: браузер не предоставляет Web Locks или IndexedDB. Данные можно просмотреть и экспортировать.');
     });
     pending = task.catch(() => {});
     return task;
