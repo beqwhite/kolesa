@@ -1,64 +1,113 @@
-<!DOCTYPE html>
-<html lang="ru">
-
+<!doctype html>
+<html lang="ru" data-release="2.0.0">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Минималистичный Календарь</title>
-    <link rel="apple-touch-startup-image" href="splash.png">
-    <link rel="manifest" href="manifest.json">
-    <link rel="stylesheet" href="style.css">
-    <script src="script.js" defer></script>
-    <link rel="apple-touch-icon" href="icon.png">
-    <meta name="apple-mobile-web-app-title" content="Приём">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101113">
+  <meta name="apple-mobile-web-app-title" content="Приём">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Курс приёма</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./v2.0.0/style.css">
+  <script type="module" src="./v2.0.0/app.js"></script>
 </head>
-
 <body>
-    <div id="overlay" class="overlay"></div>
-
-    <header class="header">
-        <button id="leftBtn" class="corner-btn">☰</button>
-        <div id="daysLeft" class="days-left"></div>
-        <button id="rightBtn" class="corner-btn">⚙️</button>
+  <div class="shell">
+    <header class="top">
+      <h1><img src="./icons/icon-192.png" alt="" width="34" height="34"> Курс приёма</h1>
+      <div class="toolbar">
+        <button id="openData" class="icon" aria-label="Данные курса" aria-haspopup="dialog"><span aria-hidden="true">···</span></button>
+        <button id="openSettings" class="icon" aria-label="Настройки курса" aria-haspopup="dialog"><span aria-hidden="true">⚙&#xfe0e;</span></button>
+      </div>
     </header>
+    <main>
+      <noscript><p class="notice">Включите JavaScript для работы календаря.</p></noscript>
+      <div id="storageNotice" class="notice" hidden>
+        <p id="storageText" role="status"></p>
+        <button id="migrate" hidden>Подтвердить перенос</button>
+        <button id="openRecovery" hidden>Открыть управление данными</button>
+      </div>
 
-    <div id="leftMenu" class="left-menu">
-        <button id="resetMarksBtn">Сбросить отметки</button>
-        <button id="resetCourseBtn">Сбросить курс</button>
-        <hr style="border: 0.5px solid #3a3a3c; margin: 20px 0;">
-        <button id="exportBtn" style="background: #2c2c2e; color: #fff;">Скопировать бекап</button>
-        <button id="importBtn" style="background: #2c2c2e; color: #fff; margin-top: 10px;">Восстановить из
-            бекапа</button>
-    </div>
-
-    <div id="rightMenu" class="right-menu">
-        <div class="settings-block">
-            <div class="horizontal">
-                <label>Приём: <input type="number" id="daysOn" value="21"></label>
-                <label>Пауза: <input type="number" id="daysOff" value="7"></label>
-            </div>
-            <label>Дата начала: <input type="date" id="startDate"></label>
+      <section class="card phase" id="phase" aria-labelledby="phaseTitle">
+        <div class="phase-top">
+          <p class="eyebrow">Текущий курс</p>
+          <time id="todayDate"></time>
         </div>
-    </div>
+        <div id="phaseStatus" aria-live="polite">
+          <h2 id="phaseTitle">Курс приёма</h2>
+          <p id="cycleDay" class="cycle-day"></p>
+        </div>
+        <div id="phaseProgress" hidden>
+          <progress id="progress" aria-label="День текущей фазы"></progress>
+          <div class="progress-labels"><span id="phaseDay"></span><span id="remaining"></span></div>
+        </div>
+        <button id="markToday" class="primary" type="button" disabled>Отметить приём</button>
+      </section>
 
-    <main id="mainContent">
-        <section class="calendar-container">
-            <div class="calendar-controls">
-                <button id="prevMonth" class="nav-btn">‹</button>
-                <h2 id="monthTitle" class="month-title"></h2>
-                <button id="nextMonth" class="nav-btn">›</button>
-            </div>
-            <div id="nextPackInfo" class="next-pack-info"></div>
-            <!--<div id="blisterContainer" class="blister-container">
-                <div class="blister-title">Текущий блистер</div>
-                <div class="blister-grid" id="blisterGrid"></div>
-            </div>-->
-            <div class="calendar" id="calendar"></div>
-            <button id="todayBtn">Сегодня</button>
-        </section>
+      <section class="card calendar-card" aria-labelledby="monthTitle">
+        <div class="calendar-controls">
+          <h2 id="monthTitle" aria-live="polite">Календарь</h2>
+          <div class="month-actions">
+            <button id="todayMonth" class="today-link">Сегодня</button>
+            <button id="prevMonth" class="icon" aria-label="Предыдущий месяц"><span aria-hidden="true">‹</span></button>
+            <button id="nextMonth" class="icon" aria-label="Следующий месяц"><span aria-hidden="true">›</span></button>
+          </div>
+        </div>
+        <div class="grid weekdays" aria-hidden="true"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>
+        <div class="grid" id="calendar" role="group" aria-labelledby="monthTitle"></div>
+        <ul class="legend" aria-label="Обозначения календаря">
+          <li><span class="take" aria-hidden="true">●</span> Приём</li>
+          <li><span class="take marked" aria-hidden="true">✓</span> Приём отмечен</li>
+          <li><span class="break" aria-hidden="true">−</span> Пауза</li>
+          <li><span class="break marked" aria-hidden="true">✓−</span> Пауза отмечена</li>
+        </ul>
+      </section>
+
+      <section id="nextPack" class="card next-pack" aria-labelledby="packTitle" hidden>
+        <span class="pack-icon" aria-hidden="true"></span>
+        <div><h2 id="packTitle">Следующая пачка</h2><time id="packDate"></time></div>
+      </section>
+      <p class="footer" id="offlineStatus" role="status">Подготовка офлайн-режима…</p>
+      <p class="toast" id="actionStatus" role="status"></p>
     </main>
-</body>
+  </div>
 
+  <dialog id="settingsDialog" class="sheet" aria-labelledby="settingsTitle">
+    <div class="sheet-head"><h2 id="settingsTitle">Настройки курса</h2><button class="icon" data-close aria-label="Закрыть настройки">×</button></div>
+    <form id="settingsForm" novalidate>
+      <div class="fields">
+        <label>Дни приёма<input id="daysOn" type="number" inputmode="numeric" min="1" max="3660" step="1" required></label>
+        <label>Дни паузы<input id="daysOff" type="number" inputmode="numeric" min="0" max="3660" step="1" required></label>
+      </div>
+      <label>Дата начала<input id="startDate" type="date" min="0001-01-01" max="9999-12-31" required></label>
+      <p id="settingsError" class="error" role="alert"></p>
+      <button class="primary" type="submit">Сохранить настройки</button>
+    </form>
+  </dialog>
+
+  <dialog id="dataDialog" class="sheet" aria-labelledby="dataTitle">
+    <div class="sheet-head"><h2 id="dataTitle">Данные курса</h2><button class="icon" data-close aria-label="Закрыть управление данными">×</button></div>
+    <div class="stack">
+      <button id="export" type="button">Показать код копии</button>
+      <button id="import" type="button">Восстановить из копии</button>
+      <form id="backupForm" hidden>
+        <label id="codeLabel" for="backupCode">Код резервной копии</label>
+        <textarea id="backupCode" rows="4" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+        <div class="backup-actions">
+          <button id="copy" type="button" hidden>Скопировать</button>
+          <button id="share" type="button" hidden>Поделиться</button>
+          <button id="restore" type="submit" class="primary" hidden>Восстановить</button>
+        </div>
+      </form>
+      <p id="dataStatus" role="status"></p>
+    </div>
+    <div class="danger stack">
+      <button id="resetMarks" type="button">Удалить все отметки</button>
+      <button id="resetCourse" type="button">Сбросить весь курс</button>
+    </div>
+  </dialog>
+</body>
 </html>
